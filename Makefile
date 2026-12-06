@@ -39,5 +39,6 @@ bench:
 	node scripts/run_bench.mjs $(BENCH_ARGS)
 
 test:
+	cd src/gateway && ([ -d node_modules ] || npm ci) && npm run build
 	cd src/quant-engine && if [ -x .venv/bin/mypy ]; then .venv/bin/mypy --strict app && .venv/bin/pytest -c pyproject.toml -v; elif [ -x .venv/Scripts/mypy.exe ]; then .venv/Scripts/mypy.exe --strict app && .venv/Scripts/pytest.exe -c pyproject.toml -v; else mypy --strict app && pytest -c pyproject.toml -v; fi
 	cd src/gateway && npm test

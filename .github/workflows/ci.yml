@@ -55,17 +55,17 @@ jobs:
         working-directory: src/quant-engine
         run: pip install --no-cache-dir -r requirements.lock
 
-      - name: Run mypy --strict and Python pytest
-        working-directory: src/quant-engine
-        run: |
-          mypy --strict app
-          pytest -c pyproject.toml -v
-
       - name: Install & build Gateway
         working-directory: src/gateway
         run: |
           npm ci
           npm run build
+
+      - name: Run mypy --strict and Python pytest
+        working-directory: src/quant-engine
+        run: |
+          mypy --strict app
+          pytest -c pyproject.toml -v
 
       - name: Run Vitest Integration Suite (AEGIS_TEST_INFRA=real)
         working-directory: src/gateway
