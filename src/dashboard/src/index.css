@@ -4,12 +4,37 @@
 
 @layer base {
   body {
-    background-color: #05080f;
-    color: #e2e8f0;
+    background-color: #111214;
+    color: #E6E8EC;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #262930 #111214;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+input[type="range"].desk-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: #262930;
+  border-radius: 2px;
+  outline: none;
+}
+
+input[type="range"].desk-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #E6E8EC;
+  border: 1px solid #111214;
+  cursor: pointer;
 }

@@ -1,6 +1,5 @@
 import {
   CartesianGrid,
-  Legend,
   Line,
   LineChart,
   ReferenceLine,
@@ -20,8 +19,8 @@ interface ChartRow {
 export function RegretPnlChart({ data }: { data: PnlPoint[] }) {
   if (data.length < 2) {
     return (
-      <div className="flex h-52 items-center justify-center text-xs font-mono text-slate-400">
-        Collecting live Redis / WebSocket PnL telemetry...
+      <div className="flex h-40 items-center justify-center font-mono text-[11px] text-[#8E95A2]">
+        Collecting live stream equity &amp; regret telemetry...
       </div>
     );
   }
@@ -33,38 +32,38 @@ export function RegretPnlChart({ data }: { data: PnlPoint[] }) {
   }));
 
   return (
-    <div className="h-56 w-full">
+    <div className="h-44 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
+        <LineChart data={rows} margin={{ top: 6, right: 10, left: -10, bottom: 0 }}>
+          <CartesianGrid stroke="#22252E" strokeDasharray="2 3" />
           <XAxis
             dataKey="time"
-            tick={{ fill: '#94a3b8', fontSize: 10 }}
-            minTickGap={24}
-            stroke="#334155"
+            tick={{ fill: '#59606D', fontSize: 10, fontFamily: 'ui-monospace, monospace' }}
+            minTickGap={28}
+            stroke="#262930"
           />
           <YAxis
-            tick={{ fill: '#94a3b8', fontSize: 10 }}
-            stroke="#334155"
+            tick={{ fill: '#59606D', fontSize: 10, fontFamily: 'ui-monospace, monospace' }}
+            stroke="#262930"
             tickFormatter={(v: number) => `$${v}`}
           />
-          <ReferenceLine y={0} stroke="#475569" strokeDasharray="4 4" />
+          <ReferenceLine y={0} stroke="#363B47" strokeDasharray="3 3" />
           <Tooltip
             contentStyle={{
-              backgroundColor: '#0f172a',
-              borderColor: '#334155',
-              borderRadius: 8,
-              fontSize: 12,
+              backgroundColor: '#14161A',
+              borderColor: '#262930',
+              borderRadius: 3,
+              fontSize: 11,
+              color: '#E6E8EC',
               fontFamily: 'ui-monospace, monospace',
             }}
           />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
           <Line
             type="monotone"
             dataKey="totalPnl"
-            name="Equity PnL ($)"
-            stroke="#10b981"
-            strokeWidth={2.2}
+            name="Net Equity PnL ($)"
+            stroke="#6B8CAE"
+            strokeWidth={1.85}
             dot={false}
             isAnimationActive={false}
           />
@@ -72,8 +71,9 @@ export function RegretPnlChart({ data }: { data: PnlPoint[] }) {
             type="monotone"
             dataKey="cumulativeRegret"
             name="Counterfactual Regret ($)"
-            stroke="#f59e0b"
-            strokeWidth={2}
+            stroke="#D4952A"
+            strokeWidth={1.5}
+            strokeDasharray="4 2"
             dot={false}
             isAnimationActive={false}
           />
