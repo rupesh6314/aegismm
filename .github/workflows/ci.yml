@@ -1,0 +1,120 @@
+name: Yubi AegisMM CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  real-infra-integration:
+    name: Real Postgres + Redis Integration (Primary)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_USER: yubi_mm
+          POSTGRES_PASSWORD: yubi_mm_secure_password
+          POSTGRES_DB: yubi_market_maker
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U yubi_mm -d yubi_market_maker"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7.4.1-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2
+
+      - name: Set up Python 3.10.15
+        uses: actions/setup-python@v5.3.0
+        with:
+          python-version: "3.10.15"
+
+      - name: Set up Node.js 22.13.1
+        uses: actions/setup-node@v4.1.0
+        with:
+          node-version: "22.13.1"
+
+      - name: Install Python Quant Core dependencies
+        working-directory: src/quant-engine
+        run: pip install --no-cache-dir -r requirements.lock
+
+      - name: Run mypy --strict and Python pytest
+        working-directory: src/quant-engine
+        run: |
+          mypy --strict app
+          pytest -c pyproject.toml -v
+
+      - name: Install & build Gateway
+        working-directory: src/gateway
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run Vitest Integration Suite (AEGIS_TEST_INFRA=real)
+        working-directory: src/gateway
+        env:
+          AEGIS_TEST_INFRA: real
+          DATABASE_URL: postgresql://yubi_mm:yubi_mm_secure_password@127.0.0.1:5432/yubi_market_maker
+          REDIS_URL: redis://127.0.0.1:6379
+        run: npm test
+
+      - name: Run Quick Paired & Live Postgres Benchmark (--quick --ci)
+        env:
+          DATABASE_URL: postgresql://yubi_mm:yubi_mm_secure_password@127.0.0.1:5432/yubi_market_maker
+          REDIS_URL: redis://127.0.0.1:6379
+        run: node scripts/run_bench.mjs --quick --ci
+
+  pglite-and-docker-demo:
+    name: PGlite Secondary Suite & Docker Cold-Start Demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    needs: [real-infra-integration]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.2.2
+
+      - name: Set up Node.js 22.13.1
+        uses: actions/setup-node@v4.1.0
+        with:
+          node-version: "22.13.1"
+
+      - name: Set up Python 3.10.15
+        uses: actions/setup-python@v5.3.0
+        with:
+          python-version: "3.10.15"
+
+      - name: Install Python Quant Core dependencies (for cross-language config hash check)
+        working-directory: src/quant-engine
+        run: pip install --no-cache-dir -r requirements.lock
+
+      - name: Run Secondary PGlite Vitest Suite & Dashboard Build
+        run: |
+          cd src/gateway && npm ci && npm test
+          cd ../dashboard && npm ci && npm run build
+
+      - name: Docker Compose Cold Boot & Headless Demo (<= 180s)
+        run: |
+          START_TS=$(date +%s)
+          make demo
+          END_TS=$(date +%s)
+          ELAPSED=$((END_TS - START_TS))
+          echo "Timed cold boot + headless demo: ${ELAPSED}s"
+          test "${ELAPSED}" -le 180

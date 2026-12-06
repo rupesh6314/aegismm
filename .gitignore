@@ -1,0 +1,20 @@
+# Dependencies & virtual environments (pinned via lockfiles)
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build artifacts & local runtime data
+dist/
+.data/
+.pytest_cache/
+.mypy_cache/
+*.tsbuildinfo
+.vitest/
+
+# Local secrets & OS noise
+.env
+*.log
+.DS_Store
+Thumbs.db

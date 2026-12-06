@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools==75.6.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yubi-quant-engine"
+version = "1.0.0"
+description = "Fixed-Income Avellaneda-Stoikov Market-Making & Adversarial Predator Core"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "fastapi==0.115.6",
+    "uvicorn[standard]==0.32.1",
+    "numpy==2.1.3",
+    "pydantic==2.10.3",
+    "websockets==14.1",
+    "redis==5.2.1",
+    "httpx==0.28.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.4",
+    "pytest-asyncio==0.24.0",
+    "mypy==1.13.0",
+]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["../../tests/unit", "../../tests/chaos"]
+asyncio_default_fixture_loop_scope = "function"

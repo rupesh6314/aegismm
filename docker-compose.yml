@@ -1,0 +1,99 @@
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    container_name: yubi-mm-postgres
+    environment:
+      POSTGRES_USER: yubi_mm
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}"
+      POSTGRES_DB: yubi_market_maker
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./src/gateway/src/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yubi_mm -d yubi_market_maker"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7.4.1-alpine
+    container_name: yubi-mm-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  quant-engine:
+    build:
+      context: .
+      dockerfile: src/quant-engine/Dockerfile
+    container_name: yubi-mm-quant
+    env_file:
+      - ./aegis.env
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      PYTHONUNBUFFERED: "1"
+      REDIS_URL: "redis://redis:6379/0"
+      QUANT_HOST: "0.0.0.0"
+      QUANT_PORT: "8001"
+      AEGIS_STRATEGY_PROFILE: "${AEGIS_STRATEGY_PROFILE:-phase3_adaptive}"
+      AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:?AEGIS_ADMIN_TOKEN must be set}"
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  gateway:
+    build:
+      context: .
+      dockerfile: src/gateway/Dockerfile
+    container_name: yubi-mm-gateway
+    env_file:
+      - ./aegis.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      quant-engine:
+        condition: service_healthy
+    environment:
+      NODE_ENV: "production"
+      PORT: "8090"
+      DATABASE_URL: "postgresql://yubi_mm:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/yubi_market_maker"
+      REDIS_URL: "redis://redis:6379"
+      QUANT_WS_URL: "ws://quant-engine:8001/ws/stream"
+      QUANT_HTTP_URL: "http://quant-engine:8001"
+      AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:?AEGIS_ADMIN_TOKEN must be set}"
+    ports:
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: src/dashboard/Dockerfile
+    container_name: yubi-mm-dashboard
+    depends_on:
+      gateway:
+        condition: service_healthy
+    ports:
+      - "5173:80"
+
+volumes:
+  pg_data:

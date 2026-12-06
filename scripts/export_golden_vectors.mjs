@@ -1,0 +1,575 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadGatewayConfig } from '../src/gateway/dist/config.js';
+import { InvariantValidator } from '../src/gateway/dist/invariants.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+function buildVectors() {
+  const cfg = loadGatewayConfig();
+  const basePolicy = cfg.policy;
+
+  const baseChaos = {
+    latency_ms: 0,
+    packet_loss_pct: 0,
+    stale_quote_freeze: false,
+    vol_multiplier: 1,
+    predator_aggression: 1,
+    blackout_active: false,
+  };
+
+  const baseFill = {
+    order_id: 'golden-base',
+    trade_id: '11111111-1111-4111-8111-111111111111',
+    seq: 1,
+    symbol: 'GOVT-10Y',
+    side: 'BUY',
+    fill_price: 100.0,
+    quantity: 10,
+    mid_price_at_fill: 100.0,
+    fair_value_at_fill: 100.0,
+    counterparty_type: 'NOISE_FLOW',
+    quote_age_ms: 10,
+    snipe_score: 0,
+    ts_ms: 1_700_000_000_000,
+  };
+
+  const cases = [
+    {
+      name: 'clean_pass',
+      policyOverrides: {},
+      fill: { ...baseFill },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'unknown_instrument_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, symbol: 'NONEXISTENT-99Y' },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'kill_switch_active_reject',
+      policyOverrides: {},
+      fill: { ...baseFill },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: true,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'clock_skew_pos_boundary_pass',
+      policyOverrides: {},
+      fill: { ...baseFill, quote_age_ms: 50, quote_issued_ts_ms: 1_700_000_000_000 - 50 - 250 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+        gatewayNowMs: 1_700_000_000_000,
+      },
+    },
+    {
+      name: 'clock_skew_neg_boundary_pass',
+      policyOverrides: {},
+      fill: { ...baseFill, quote_age_ms: 50, quote_issued_ts_ms: 1_700_000_000_000 - 50 + 250 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+        gatewayNowMs: 1_700_000_000_000,
+      },
+    },
+    {
+      name: 'clock_skew_pos_exceeded_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, quote_age_ms: 50, quote_issued_ts_ms: 1_700_000_000_000 - 50 - 251 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+        gatewayNowMs: 1_700_000_000_000,
+      },
+    },
+    {
+      name: 'clock_skew_neg_exceeded_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, quote_age_ms: 50, quote_issued_ts_ms: 1_700_000_000_000 - 50 + 251 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+        gatewayNowMs: 1_700_000_000_000,
+      },
+    },
+    {
+      name: 'stale_quote_boundary_pass',
+      policyOverrides: {},
+      fill: { ...baseFill, quote_age_ms: 500 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'stale_quote_exceeded_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, quote_age_ms: 501 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'stale_quote_with_neg_skew_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, quote_age_ms: 600, quote_issued_ts_ms: 1_700_000_000_000 - 600 + 150 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+        gatewayNowMs: 1_700_000_000_000,
+      },
+    },
+    {
+      name: 'inventory_cap_boundary_pass',
+      policyOverrides: {},
+      fill: { ...baseFill, quantity: 10 },
+      ctx: {
+        positions: {
+          'GOVT-10Y': { symbol: 'GOVT-10Y', inventory: 190, avgCost: 100, realizedPnl: 0, mtmPnl: 0, lastMid: 100 },
+        },
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'inventory_cap_exceeded_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, quantity: 11 },
+      ctx: {
+        positions: {
+          'GOVT-10Y': { symbol: 'GOVT-10Y', inventory: 190, avgCost: 100, realizedPnl: 0, mtmPnl: 0, lastMid: 100 },
+        },
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'inventory_risk_reducing_pass',
+      policyOverrides: {},
+      fill: { ...baseFill, side: 'SELL', quantity: 10 },
+      ctx: {
+        positions: {
+          'GOVT-10Y': { symbol: 'GOVT-10Y', inventory: 205, avgCost: 100, realizedPnl: 0, mtmPnl: 0, lastMid: 100 },
+        },
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'notional_cap_exceeded_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, symbol: 'GOVT-2Y', quantity: 200, fill_price: 100.0 },
+      ctx: {
+        positions: {
+          'CORP-AAA-5Y': { symbol: 'CORP-AAA-5Y', inventory: 360, avgCost: 100, realizedPnl: 0, mtmPnl: 0, lastMid: 100 },
+        },
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'drawdown_boundary_pass',
+      policyOverrides: {},
+      fill: { ...baseFill },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: -1500.0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'drawdown_exceeded_kill_switch_reject',
+      policyOverrides: {},
+      fill: { ...baseFill },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: -1501.0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'fat_finger_price_pct_boundary_pass',
+      policyOverrides: { fatFingerMode: 'price_pct' },
+      fill: { ...baseFill, fill_price: 105.0, mid_price_at_fill: 100.0 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'fat_finger_price_pct_exceeded_reject',
+      policyOverrides: { fatFingerMode: 'price_pct' },
+      fill: { ...baseFill, fill_price: 105.01, mid_price_at_fill: 100.0 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'fat_finger_yield_bps_2y_reject',
+      policyOverrides: { fatFingerMode: 'yield_bps' },
+      fill: { ...baseFill, symbol: 'GOVT-2Y', fill_price: 99.0, mid_price_at_fill: 100.0 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'fat_finger_yield_bps_10y_pass',
+      policyOverrides: { fatFingerMode: 'yield_bps' },
+      fill: { ...baseFill, symbol: 'GOVT-10Y', fill_price: 99.0, mid_price_at_fill: 100.0 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'blackout_flag_reject',
+      policyOverrides: {},
+      fill: { ...baseFill },
+      ctx: {
+        positions: {},
+        chaos: { ...baseChaos, blackout_active: true },
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'blackout_utc_window_reject',
+      policyOverrides: { blackoutUtcWindows: [{ startUtcHHMM: '09:00', endUtcHHMM: '09:30' }] },
+      fill: { ...baseFill, ts_ms: Date.UTC(2026, 0, 1, 9, 15, 0) },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'toxic_below_min_samples_pass',
+      policyOverrides: {},
+      fill: { ...baseFill, counterparty_type: 'PREDATOR' },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 1.0,
+        settledSampleCount: 7,
+      },
+    },
+    {
+      name: 'toxic_warn_spread_widen_pass',
+      policyOverrides: {},
+      fill: { ...baseFill, counterparty_type: 'PREDATOR' },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0.25,
+        settledSampleCount: 8,
+      },
+    },
+    {
+      name: 'toxic_crit_predator_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, counterparty_type: 'PREDATOR' },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0.45,
+        settledSampleCount: 8,
+      },
+    },
+    {
+      name: 'toxic_crit_noise_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, counterparty_type: 'NOISE_FLOW' },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0.45,
+        settledSampleCount: 8,
+      },
+    },
+    {
+      name: 'toxic_crit_unlabelled_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, counterparty_type: undefined },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0.45,
+        settledSampleCount: 8,
+      },
+    },
+    {
+      name: 'toxic_crit_risk_reducing_pass',
+      policyOverrides: {},
+      fill: { ...baseFill, side: 'SELL', quantity: 10, counterparty_type: 'NOISE_FLOW' },
+      ctx: {
+        positions: {
+          'GOVT-10Y': {
+            symbol: 'GOVT-10Y',
+            inventory: 20,
+            avgCost: 100.0,
+            realizedPnl: 0,
+            mtmPnl: 0,
+            lastMid: 100.0,
+          },
+        },
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0.5,
+        settledSampleCount: 10,
+      },
+    },
+    {
+      name: 'toxic_stale_telemetry_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, counterparty_type: 'NOISE_FLOW' },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+        telemetryStale: true,
+      },
+    },
+    {
+      name: 'toxic_symbol_telemetry_stale_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, counterparty_type: 'NOISE_FLOW' },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+        telemetryStale: false,
+        symbolTelemetryStale: true,
+      },
+    },
+    {
+      name: 'invalid_input_negative_price_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, fill_price: -5.0 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'invalid_input_nan_string_price_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, fill_price: 'NaN' },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'invalid_input_zero_qty_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, quantity: 0 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+    {
+      name: 'invalid_input_negative_quote_age_reject',
+      policyOverrides: {},
+      fill: { ...baseFill, quote_age_ms: -10 },
+      ctx: {
+        positions: {},
+        chaos: baseChaos,
+        halted: false,
+        totalEquityPnl: 0,
+        peakEquityPnl: 0,
+        rollingToxicFillRate: 0,
+        settledSampleCount: 0,
+      },
+    },
+  ];
+
+  const vectors = cases.map((c) => {
+    const validator = new InvariantValidator({ ...basePolicy, ...c.policyOverrides });
+    const out = validator.evaluateFill(c.fill, {
+      runId: 'golden-run',
+      ...c.ctx,
+      instrumentRegistry: cfg.instruments,
+    });
+    return {
+      name: c.name,
+      policyOverrides: c.policyOverrides,
+      fill: c.fill,
+      ctx: c.ctx,
+      expected: {
+        allowed: out.allowed,
+        triggerKillSwitch: out.triggerKillSwitch,
+        adaptiveSpreadMult: out.adaptiveSpreadMult,
+        ruleCodes: out.violations.map((v) => v.rule_code),
+      },
+    };
+  });
+
+  const outPath = path.join(ROOT_DIR, 'tests', 'fixtures', 'gateway_golden_vectors.json');
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(
+    outPath,
+    JSON.stringify({ configHash: cfg.configHash, vectorCount: vectors.length, vectors }, null, 2),
+    'utf-8',
+  );
+  console.log(`Exported ${vectors.length} golden vectors -> ${outPath}`);
+}
+
+buildVectors();
