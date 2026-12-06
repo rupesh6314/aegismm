@@ -9,7 +9,7 @@ on:
 jobs:
   real-infra-integration:
     name: Real Postgres + Redis Integration (Primary)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
 
     services:
@@ -41,10 +41,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4.2.2
 
-      - name: Set up Python 3.10.15
+      - name: Set up Python 3.10
         uses: actions/setup-python@v5.3.0
         with:
-          python-version: "3.10.15"
+          python-version: "3.10"
 
       - name: Set up Node.js 22.13.1
         uses: actions/setup-node@v4.1.0
@@ -83,7 +83,7 @@ jobs:
 
   pglite-and-docker-demo:
     name: PGlite Secondary Suite & Docker Cold-Start Demo
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     needs: [real-infra-integration]
 
@@ -96,10 +96,10 @@ jobs:
         with:
           node-version: "22.13.1"
 
-      - name: Set up Python 3.10.15
+      - name: Set up Python 3.10
         uses: actions/setup-python@v5.3.0
         with:
-          python-version: "3.10.15"
+          python-version: "3.10"
 
       - name: Install Python Quant Core dependencies (for cross-language config hash check)
         working-directory: src/quant-engine
