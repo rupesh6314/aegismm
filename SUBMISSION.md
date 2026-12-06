@@ -1,75 +1,43 @@
-# Yubi Engineering Campus Challenge — Technical Submission
+# SUBMISSION.md — Yubi Challenge Technical Report
 
-- **Problem Title:** #3 — Adversarial Market-Making Agent (`AegisMM`)
-- **System Name:** AegisMM (`src/quant-engine`, `src/gateway`, `src/dashboard`)
-- **Public GitHub Repository:** https://github.com/rupesh6314/aegismm.git
-- **Submission Status:** Frozen competition release on `main` (submitted prior to Sunday 5:00 PM IST cutoff; `bench/throwaway_narrow_lock.json` removed).
-
----
-
-## 1. Executive Summary
-AegisMM is a polyglot fixed-income market-making system engineered around **resilience under adverse selection** and fail-closed risk governance. It decouples quantitative pricing and adaptive defense (**Python / FastAPI**) from ACID pre-trade compliance (**Node.js / Strict TypeScript / PostgreSQL 16.6 & 18.1**), bridged by WebSockets and **Redis 7.4.1 Streams** (`aegis:stream:ticks`, `aegis:stream:policy`, consumer groups + `XAUTOCLAIM` recovery + dead-letter queue), with a **React 18 + Recharts** Mission Control terminal and containerized 5-service Docker Compose deployment.
+- **Submission Header:** Problem #3 — Adversarial Market-Making Agent (`AegisMM`)
+- **Candidate Name:** Madhuvarsu Rupesh Chandra Bhardwaj
+- **Institution & Roll Identifier:** Vellore Institute of Technology - Amaravati | 23BCE8624
+- **GitHub Repository Link:** https://github.com/rupesh6314/aegismm.git
+- **Target Commit Hash:** `03ecdc4e49b44792d36e345141a922a640abbb69`
 
 ---
 
-## 2. Polyglot System Architecture
-- **Python Quant Core (`src/quant-engine`)**: Continuous-time stochastic simulation (Ornstein-Uhlenbeck + Merton jump diffusion across 6 bonds), EWMA volatility estimation, Newton-Raphson YTM / Modified Duration / DV01 solver (`ACT/ACT`, `ACT/365`, `30/360`), Avellaneda-Stoikov pricing (**Phase 2 baseline**), and calibrated **Phase 3 Adaptive Strategy** (`MarketRegimeDetector`, `AdaptiveQuoter`, `AdvancedToxicityAnalyzer`, `CrashAndInventoryProtector`, `LatencyExecutionMonitor`) selectable at runtime via `AEGIS_STRATEGY_PROFILE` or authenticated `POST /api/strategy/profile`.
-- **Node.js Invariant Gateway (`src/gateway`)**: Enforces deterministic pre-trade safety invariants inside serialized ACID PostgreSQL row-locked transactions (`SELECT ... FOR UPDATE`), measures clock skew at request ingress (`ingressNowMs`) before database lock queuing while tracking `internalQueueDelayMs` separately, recovers crashed Redis consumer group entries via paginated `XAUTOCLAIM` cursor tracking + DLQ routing (`aegis:stream:ticks:dlq`), runs non-blocking counterfactual markout regret probes (`+100ms`, `+500ms`, `+1000ms`), and reconciles rejected fills asynchronously via HTTP/WS feedback and durable `policy_outbox` persistence.
-- **Mission Control Dashboard (`src/dashboard`)**: Visualizes live 6-bond quotes, portfolio DV01, toxicity heatmap, P&L / drawdown telemetry, **Phase 3 per-bond adaptive defense telemetry** (regime, confidence, spread multiplier, crash action, latency state, toxicity score), operator token controls, and out-of-band rule-based post-mortem reporting (`Rule-Based Post-Mortem`).
+## 1. Problem Definition
+Fixed-income dealers face asymmetric adverse-selection losses from informed ("predator") flow, yield jumps, and stale-quote sniping under latency spikes. The goal is an autonomous multi-bond market maker that adapts quotes continuously while enforcing fail-closed pre-trade risk, exact bond-math parity, and atomic persistence under high concurrency.
 
----
+## 2. Solution Approach with Use Case
+1. Run `make run` (`docker compose up --build -d --wait`) to boot PostgreSQL `16.6`, Redis `7.4.1`, Python Quant Core (`phase3_adaptive`), TypeScript Gateway, and React Dashboard in `<60s`.
+2. Quant Core simulates 6 bonds (`GOVT-2Y` to `INFRA-15Y`), solves YTM/DV01, computes Avellaneda-Stoikov + Phase 3 spreads, and streams quotes/fills.
+3. Gateway validates every fill inside an ACID PostgreSQL transaction before committing trades or rolling back rejected inventory.
+4. Operators authenticate (`x-aegis-admin-token`) to switch profiles (`Phase 2`/`Phase 3`), inject chaos (shocks, latency, stale freeze), toggle kill switches, or inspect rule-based post-mortems.
 
-## 3. Single-Command Execution
-```bash
-cp .env.example .env                 # Configure POSTGRES_PASSWORD & AEGIS_ADMIN_TOKEN once
-docker compose up --build -d --wait  # Cold-boots Postgres 16.6, Redis 7.4.1, Quant Core (phase3_adaptive), Gateway, and Dashboard
-make run                             # Same multi-container stack startup via Makefile
-make test                            # Executes mypy --strict + pytest (resolving .venv automatically) and Vitest
-```
+**Decision Trade-Off & Rationale:** Decoupled pricing (Python) from risk enforcement (TypeScript + PostgreSQL). Cross-process serialization adds sub-millisecond overhead, but fail-closed isolation guarantees buggy quoting logic can never corrupt persisted exposure.
 
----
+## 3. User Interface Design
+Redesigned `src/dashboard` in a matte slate/obsidian (`#111214`/`#17191D`) institutional dealer palette: compact status masthead, 6-KPI strip, unified 6-bond quoting & Phase 3 defense blotter, pre-trade audit tape, equity-vs-regret chart, diverging signed DV01 risk ladder, and a 3-tab Chaos/Toxicity/Regret drawer.
 
-## 4. Quantitative Architecture & Equations
-For each bond instrument with perceived fair value $s$, inventory $q$, risk aversion $\gamma$, arrival decay $\kappa$, dollar volatility $\sigma_p = s \cdot \sigma_{\text{annual}}$, and horizon $\tau = T - t$:
+## 4. System Architecture & Technical Approach
+- **Math Formulation:** Reservation price $r = s - q\gamma\sigma_p^2\tau$; spread $\delta^a+\delta^b = \gamma\sigma_p^2\tau + \frac{2}{\gamma}\ln(1+\frac{\gamma}{\kappa})$. Safeguarded Newton-Raphson solves YTM $y$ across `ACT/ACT`, `ACT/365`, `ACT/360`, and `30/360`, with $\text{DV01} = \frac{D_{\text{mod}}\cdot P}{10000}$.
+- **Runtime Primitives:** FastAPI + NumPy EWMA volatility (`src/quant-engine`) runs `MarketRegimeDetector`, `AdaptiveQuoter`, `AdvancedToxicityAnalyzer`, `CrashAndInventoryProtector`, and `LatencyExecutionMonitor`. Gateway (`src/gateway`) uses `pg.Pool` (`max=60`), Redis Streams (`XAUTOCLAIM` recovery + DLQ), config-hash parity (`269c5e39177f2b3b...`), and `policy_outbox`.
 
-- **Reservation Price:** $r(s, q, t) = s - q \gamma \sigma_p^2 \tau$
-- **Optimal Total Spread:** $\delta^a + \delta^b = \gamma \sigma_p^2 \tau + \frac{2}{\gamma} \ln\left(1 + \frac{\gamma}{\kappa}\right)$
+## 5. Invariants, Concurrency & Edge Conditions
+- **Invariants:** Ordered fail-closed gates: `INVALID_INPUT`/`UNKNOWN_INSTRUMENT`, `KILL_SWITCH_ACTIVE`, `CLOCK_SKEW_EXCEEDED` (`±250ms`), `STALE_QUOTE_TTL` (`500ms`), per-bond inventory (`100–250`) and `$55,000` notional limits (allowing risk-reducing unwinds), `15%` (`$1,500`) drawdown lock, `5%`/`50bps` fat-finger bands, and `45%` rolling toxicity throttle (`30`-fill window, `1500ms` expiry).
+- **Concurrency & Edge Tests:** `50`-connection `FOR UPDATE` races and duplicate `order_id` retries (`0` double-fills), `±150ms` clock-skew isolation, `2000ms` latency attacks, `-1200bps` crashes, and `14` Redis crash-recovery scenarios (`75/75` pytest, `21/21` `mypy --strict`, `48/48` Vitest in `PGlite` and live Postgres+Redis).
 
-Bond analytics solve Yield-to-Maturity $y$ via safeguarded **Newton-Raphson** ($y_{n+1} = y_n - \frac{P(y_n) - P_{\text{mkt}}}{P'(y_n)}$) with `ACT/ACT`, `ACT/365`, `ACT/360`, and `30/360` accrued interest and stub-period discounting parity across Python ([bond_analytics.py](file:///c:/Users/rupes/Downloads/New%20folder%20(3)/src/quant-engine/app/bond_analytics.py)) and TypeScript ([bond_math.ts](file:///c:/Users/rupes/Downloads/New%20folder%20(3)/src/gateway/src/bond_math.ts)):
+## 6. Empirical Benchmarks & Performance Metrics
+Measured locally (`i5-1155G7`, 8 cores, Win32, PostgreSQL `18.1`, `2000` samples) and held-out seeds (`3001..3050`, 6 bonds, `100` ticks, `dt=0.1s`):
+- **Gateway Pipeline:** `c=1`: **115.90/s** (`p50=8.32ms`, `p95=15.89ms`, `p99=23.13ms`); `c=10`: **151.72/s** (`p99=139.94ms`); `same_asset_50way`: **166.98/s** (`p99=839.03ms`); `diff_asset_50way`: **87.24/s** (`p99=1528.24ms`).
+- **Held-Out Results:** `0` committed violations, `0` double-fills, `16,846` pre-commit rejections (`extreme_crash` overshoot `0.00` vs naive `1578.58` USD). Calibration cut `normal_mean_reverting` false `HIGH_VOLATILITY` rate from `43.7%` to **`0.57%`** and improved Sharpe on **11/12 regimes** (`extreme_crash` `-123.2 -> +24.7`).
 
-$$\text{DV01} = \frac{D_{\text{mod}} \cdot P}{10000}, \quad \text{Portfolio Net DV01} = \sum_i q_i \cdot \text{DV01}_i$$
+## 7. Trade-Off Analysis & Scalability Limits
+Row-locking `engine_runs` plus ordered `positions` (`FOR UPDATE`) trades horizontal write scaling for strict portfolio notional safety. Under `10×` (`50`-writer) load, `pg_stat_activity` shows `Lock:tuple` (`35,723`) and `Lock:transactionid` (`729`) waits capping multi-symbol throughput at **87.24/s** (`p99=1528ms`), whereas lockless portfolio reads reach **1877.96/s** (`p99=71.96ms`). **10× Remediation:** Shard writes per symbol (`positions WHERE run_id=$1 AND symbol=$2 FOR UPDATE`) using `100ms` coordinator-allocated notional budgets and lock-free monotonic `halted` reads.
 
----
-
-## 5. Fail-Closed Invariants & Security Hardening
-Every proposed fill passes deterministic pre-trade invariants inside a locked PostgreSQL transaction (and byte-identical `config_hash` `269c5e39177f2b3b...` parity in Python's `invariant_port.py`):
-1. `INVALID_INPUT` / `UNKNOWN_INSTRUMENT`: Fail closed on non-finite payloads, invalid quantities/prices, or unknown symbols.
-2. `KILL_SWITCH_ACTIVE`: Rejects all fills once halted/locked; recovery requires authorized `authorize_reset: true`.
-3. `CLOCK_SKEW_EXCEEDED`: Rejects ingress clock skew exceeding `±250ms`, isolated cleanly from internal DB lock queue wait (`internalQueueDelayMs`).
-4. `STALE_QUOTE_TTL`: Rejects quotes older than `500ms`.
-5. `MAX_INVENTORY_PER_ASSET` & `MAX_NOTIONAL_EXPOSURE`: Enforces per-bond inventory caps (`100–250` units) and `$55,000` gross notional ceiling while permitting risk-reducing unwinds.
-6. `MAX_DRAWDOWN_KILL_SWITCH`: Locks PostgreSQL `engine_runs.status = 'LOCKED'` and persists durable `policy_outbox` feedback when drawdown reaches `15%` (`$1,500`).
-7. `FAT_FINGER_PRICE_BAND` & `MARKET_BLACKOUT_WINDOW`: Enforces `5%` price / `50 bps` yield deviation bands and blackout windows.
-8. `MAX_TOXIC_FILL_RATE`: Label-free peer-adjusted rolling markout toxicity throttling (`45%` cap, `30`-fill window, `1500ms` orphan expiry).
-9. **Operator Endpoint Security:** All operator routes (`/api/trades`, `/api/postmortem`, `/api/strategy/profile`, `/api/chaos`, `/api/shock`, `/api/policy/config`, `/api/kill-switch/toggle`, `/api/reset`) enforce timing-safe `x-aegis-admin-token` authentication (`403` fail-closed). [docker-compose.yml](file:///c:/Users/rupes/Downloads/New%20folder%20(3)/docker-compose.yml) enforces required `${POSTGRES_PASSWORD:?...}` and `${AEGIS_ADMIN_TOKEN:?...}` with zero hardcoded fallback secrets.
-
----
-
-## 6. Verified Benchmarks & Test Telemetry (Post-Remediation)
-- **Python Static & Unit/Chaos Suite (`src/quant-engine`):**
-  - `mypy --strict app`: **PASS (`21/21` files, 0 issues)**
-  - `pytest -c pyproject.toml -v`: **PASS (`75/75` passed in `161.83s`, 0 failed, 0 skipped)**
-- **Gateway TypeScript & Dual-Backend Suites (`src/gateway`):**
-  - `npm run build` (`tsc --noEmit && tsc`): **PASS (0 errors)**
-  - Default PGlite `npm test` (serialized in `vitest.config.ts`): **PASS (`12/12` files, `48/48` tests in `81.82s`)**
-  - Live Docker Compose PostgreSQL `16.6` + Redis `7.4.1` (`AEGIS_TEST_INFRA=real npx vitest run`): **PASS (`12/12` files, `48/48` tests in `82.55s`)**
-  - Live PostgreSQL `18.1` (`task-3277`/`task-3291`): **`0` false `CLOCK_SKEW_EXCEEDED`** across `c=1`, `same50`, `diff50`, and `diff100` bursts (`maxQueueMs=1826ms`).
-- **Docker Compose & Redis Streams (`P0-D`):**
-  - `docker compose up --build -d --wait`: **PASS (`33.61s` cold boot on cached base images)** across all 5 containers (`yubi-mm-postgres`, `yubi-mm-redis`, `yubi-mm-quant [phase3_adaptive]`, `yubi-mm-gateway`, `yubi-mm-dashboard`).
-  - `node scripts/demo.mjs` against live Compose stack: **PASS (`demoOk: true`, 6 bonds quoted, Postgres backend, `2900ms`)**.
-  - `node scripts/verify_redis_14_scenarios.mjs` against live Redis `7.4.1`: **PASS (exit `0`, all 14 scenarios green)** including `XAUTOCLAIM` crash recovery, DLQ routing, and restart outbox recovery.
-- **Dashboard Build (`src/dashboard`):**
-  - `npx tsc --noEmit && npm run build`: **PASS in `21.33s` (`0` warnings, max chunk `recharts-core 493.76 kB < 500 kB`)**
-- **Phase 3 Calibration & 12-Regime Strategy Validation ([bench/phase3_validation.json](file:///c:/Users/rupes/Downloads/New%20folder%20(3)/bench/phase3_validation.json), `dev_1..20` & `held_3001..3020`):**
-  - `normal_mean_reverting` false `HIGH_VOLATILITY` rate reduced from `43.7%` to **`0.84%` (`dev`) / `0.57%` (`held`)** (`calm`: **`0.12%` / `0.09%`**).
-  - Out-of-sample `held_3001..3020` Sharpe ratio improved on **11 of 12 regimes** over Phase 2 baseline (`calm`: `+342.7 -> +404.6`, `normal_mean_reverting`: `+283.5 -> +341.1`, `predator_flow`: `+241.6 -> +333.0`, `packet_loss`: `+180.3 -> +297.8`, `combined_vol_predator`: `-84.9 -> +82.1`, `combined_latency_adverse`: `+33.1 -> +173.2`, `flash_crash`: `+13.5 -> +34.5`, `extreme_crash`: `-123.2 -> +24.7`), while recovering Net PnL (`1 bps` fees) significantly in `high_volatility` (`t=+5.48`), `combined_vol_predator` (`t=+5.82`), and `combined_latency_adverse` (`t=+3.69`).
+## 8. AI Assistance Audit Log (Mandatory)
+- **Tools Used:** Antigravity IDE agentic assistant (Gemini LLM models) for TypeScript/Python scaffolding, test generation, and UI redesign.
+- **Documented Flaw & Fix:** AI-generated clock-skew checks originally sampled `now()` *inside* the locked PostgreSQL transaction in `submitFillAtomic`. Under `50`-way concurrency, normal lock queue delays (`p99=1.5s`) triggered false `CLOCK_SKEW_EXCEEDED` rejections on valid quotes. **Fix:** Captured `ingressNowMs` before lock acquisition, isolated `internalQueueDelayMs = evalNowMs - ingressNowMs` (`src/gateway/src/gateway.ts`), and added `test_clock_skew.ts` + 50-way Postgres burst tests (`0` false skew errors).
